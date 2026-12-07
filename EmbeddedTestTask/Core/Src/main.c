@@ -72,7 +72,6 @@ int NormalizePPMValue(uint16_t ppm) {
 /* USER CODE END 0 */
 
 
-
 /**
   * @brief  The application entry point.
   * @retval int
@@ -106,11 +105,10 @@ int main(void)
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
   DebugLog_Init();
+  PWM_Init(&htim2);
   PPM_Init(&htim4);
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
+
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -126,8 +124,8 @@ int main(void)
     uint16_t ch2_Normalized = NormalizePPMValue(ch2);
     DebugLog_Printf("ch1_Normalized %d \n", ch1_Normalized);
     DebugLog_Printf("ch2_Normalized %d \n", ch2_Normalized);
-    Set_PWM(&htim2, Timer_Channels[0], ch1_Normalized);
-    Set_PWM(&htim2, Timer_Channels[1], ch2_Normalized);
+    Set_PWM(Timer_Channels[0], ch1_Normalized);
+    Set_PWM(Timer_Channels[1], ch2_Normalized);
     //DebugLog_Printf(" PPM 1: 1: %d, 2: %d, 3: %d, 4: %d, 5: %d, 6: %d, 7: %d \n", PPM_Read(0), PPM_Read(1), PPM_Read(2), PPM_Read(3), PPM_Read(4), PPM_Read(5), PPM_Read(6), PPM_Read(7));
     //DebugLog_Printf(" PPM 2: 1: %d, 2: %d, 3: %d, 4: %d, 5: %d, 6: %d, 7: %d \n", PPM_Read(0), PPM_Read2(1), PPM_Read2(2), PPM_Read2(3), PPM_Read2(4), PPM_Read2(5), PPM_Read2(6), PPM_Read2(7));
     //DebugLog_Printf(" result: %d \n", result);

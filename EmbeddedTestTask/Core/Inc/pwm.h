@@ -9,6 +9,7 @@
 
 #include "stm32f1xx_hal.h"
 
-bool Set_PWM(TIM_HandleTypeDef *htim, uint32_t channel, uint32_t value);
+void PWM_Init(TIM_HandleTypeDef *htim);
+bool Set_PWM(uint32_t channel, uint32_t pulse);
 
 #endif //PROJECT_PWM_H
