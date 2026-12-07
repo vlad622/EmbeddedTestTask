@@ -6,6 +6,9 @@
 #define PROJECT_PPM_H
 #include <stdint.h>
 
+#include "stm32f1xx_hal.h"
+
+void PPM_Init(TIM_HandleTypeDef *htim);
 uint16_t PPM_Read(uint16_t chanel);
 
 #endif //PROJECT_PPM_H

@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "debug_log.h"
 #include "ppm.h"
 #include "pwm.h"
 #include "stdio.h"
@@ -48,6 +49,7 @@ TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN PV */
+int Timer_Channels[4] = {TIM_CHANNEL_1, TIM_CHANNEL_2, TIM_CHANNEL_3, TIM_CHANNEL_4};
 
 /* USER CODE END PV */
 
@@ -63,8 +65,13 @@ static void MX_TIM4_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+int NormalizePPMValue(uint16_t ppm) {
+  return (ppm - 1500) / 5;
+}
 
 /* USER CODE END 0 */
+
+
 
 /**
   * @brief  The application entry point.
@@ -98,17 +105,34 @@ int main(void)
   MX_TIM2_Init();
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
-
+  DebugLog_Init();
+  PPM_Init(&htim4);
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2);
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
+  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  DebugLog_Printf("Init \n");
   while (1)
   {
+    uint16_t ch1 = PPM_Read(0);
+    uint16_t ch2 = PPM_Read(1);
+    DebugLog_Printf("ch1 %d \n", ch1);
+    DebugLog_Printf("ch2 %d \n", ch2);
+    uint16_t ch1_Normalized = NormalizePPMValue(ch1);
+    uint16_t ch2_Normalized = NormalizePPMValue(ch2);
+    DebugLog_Printf("ch1_Normalized %d \n", ch1_Normalized);
+    DebugLog_Printf("ch2_Normalized %d \n", ch2_Normalized);
+    Set_PWM(&htim2, Timer_Channels[0], ch1_Normalized);
+    Set_PWM(&htim2, Timer_Channels[1], ch2_Normalized);
+    //DebugLog_Printf(" PPM 1: 1: %d, 2: %d, 3: %d, 4: %d, 5: %d, 6: %d, 7: %d \n", PPM_Read(0), PPM_Read(1), PPM_Read(2), PPM_Read(3), PPM_Read(4), PPM_Read(5), PPM_Read(6), PPM_Read(7));
+    //DebugLog_Printf(" PPM 2: 1: %d, 2: %d, 3: %d, 4: %d, 5: %d, 6: %d, 7: %d \n", PPM_Read(0), PPM_Read2(1), PPM_Read2(2), PPM_Read2(3), PPM_Read2(4), PPM_Read2(5), PPM_Read2(6), PPM_Read2(7));
+    //DebugLog_Printf(" result: %d \n", result);
+
     /* USER CODE END WHILE */
-    uint16_t ppm_value = PPM_Read(1);
-    uint16_t pwm_value = (ppm_value - 1000);
-    Set_PWM(1, pwm_value);
 
     /* USER CODE BEGIN 3 */
   }
@@ -211,9 +235,9 @@ static void MX_TIM2_Init(void)
 
   /* USER CODE END TIM2_Init 1 */
   htim2.Instance = TIM2;
-  htim2.Init.Prescaler = 7200;
+  htim2.Init.Prescaler = 71;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 35999;
+  htim2.Init.Period = 1000;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -281,7 +305,7 @@ static void MX_TIM4_Init(void)
 
   /* USER CODE END TIM4_Init 1 */
   htim4.Instance = TIM4;
-  htim4.Init.Prescaler = 72;
+  htim4.Init.Prescaler = 719;
   htim4.Init.CounterMode = TIM_COUNTERMODE_UP;
   htim4.Init.Period = 65535;
   htim4.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
@@ -301,6 +325,14 @@ static void MX_TIM4_Init(void)
   sConfigIC.ICPrescaler = TIM_ICPSC_DIV1;
   sConfigIC.ICFilter = 0;
   if (HAL_TIM_IC_ConfigChannel(&htim4, &sConfigIC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigIC.ICPolarity = TIM_INPUTCHANNELPOLARITY_RISING;
+  sConfigIC.ICSelection = TIM_ICSELECTION_DIRECTTI;
+  sConfigIC.ICPrescaler = TIM_ICPSC_DIV1;
+  sConfigIC.ICFilter = 0;
+  if (HAL_TIM_IC_ConfigChannel(&htim4, &sConfigIC, TIM_CHANNEL_2) != HAL_OK)
   {
     Error_Handler();
   }
