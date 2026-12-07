@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-bool Set_PWM(uint16_t chanel, uint16_t value);
+#include "stm32f1xx_hal.h"
+
+bool Set_PWM(TIM_HandleTypeDef *htim, uint32_t channel, uint32_t value);
 
 #endif //PROJECT_PWM_H
