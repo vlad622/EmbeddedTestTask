@@ -47,6 +47,7 @@
 #define CH2_ID 1
 #define CH3_ID 2
 #define CH4_ID 3
+#define INACTIVITY_THRESHOLD 100
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -57,6 +58,10 @@ TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN PV */
 static int PWMPulses[4];
+
+static bool IsLastPPMCorrect;
+
+static uint32_t LastValidPPMTime;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -72,12 +77,25 @@ static void MX_TIM4_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+static void ResetPWMPulses(void) {
+  Set_PWM(TIM_CHANNEL_1, 0);
+  Set_PWM(TIM_CHANNEL_2, 0);
+  Set_PWM(TIM_CHANNEL_3, 0);
+  Set_PWM(TIM_CHANNEL_4, 0);
+
+  for (int i = 0; i < 4; i++) {
+    PWMPulses[i] = 0;
+  }
+}
 
 static bool CalculatePWMPulses(int left_channel, int right_channel) {
-  if (left_channel < PPM_MIN_VALUE) {
-    return false;
-  }
-  if (right_channel < PPM_MIN_VALUE) {
+  if (left_channel < PPM_MIN_VALUE || right_channel < PPM_MIN_VALUE) {
+    if (!IsLastPPMCorrect || HAL_GetTick() - LastValidPPMTime < INACTIVITY_THRESHOLD) {
+      ResetPWMPulses();
+      return false;
+    }
+
+    IsLastPPMCorrect = false;
     return false;
   }
 
@@ -106,6 +124,8 @@ static bool CalculatePWMPulses(int left_channel, int right_channel) {
     PWMPulses[CH4_ID] = 0;
   }
 
+  LastValidPPMTime = HAL_GetTick();
+  IsLastPPMCorrect = true;
   return true;
 }
 
@@ -152,10 +172,8 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  uint16_t counter = 0;
   while (1)
   {
-    counter++;
     const uint16_t left_channel = PPM_Read(TIMER_CHANNEL_1);
     const uint16_t right_channel = PPM_Read(TIMER_CHANNEL_2);
 
@@ -166,13 +184,7 @@ int main(void)
       Set_PWM(TIM_CHANNEL_4, PWMPulses[3]);
     }
 
-    if (counter == 1000) {
-
-      DebugLog_Printf("ch1 %d, ch2 %d, PWM ch1 %d,  PWM ch2 %d, PWM ch3 %d, PWM ch4 %d \n", left_channel, right_channel, PWMPulses[0], PWMPulses[1], PWMPulses[2], PWMPulses[3]);
-
-      counter = 0;
-    }
-
+    DebugLog_Printf("ch1 %d, ch2 %d, PWM ch1 %d,  PWM ch2 %d, PWM ch3 %d, PWM ch4 %d \n", left_channel, right_channel, PWMPulses[0], PWMPulses[1], PWMPulses[2], PWMPulses[3]);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

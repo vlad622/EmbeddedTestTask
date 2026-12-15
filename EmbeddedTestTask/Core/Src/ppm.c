@@ -93,9 +93,9 @@ static uint16_t GetFilteredPPMValue(const uint16_t timer_channel_index) {
 }
 
 /**
- *
- * @param htim
- * @param timer_chanel
+ * Records time of captured rising signal and falling signal, calculates delta between them and stores as raw ppm value
+ * @param htim Target timer
+ * @param timer_chanel Target chanel where signal is captured
  */
 void GetPPMValue(TIM_HandleTypeDef *htim, const uint16_t timer_chanel) {
     const uint16_t timer_channel_index = ChannelToIndex(timer_chanel);
@@ -108,13 +108,13 @@ void GetPPMValue(TIM_HandleTypeDef *htim, const uint16_t timer_chanel) {
     if (signal->Edge) {
         signal->RisingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
         signal->Edge = false;
+
         ChangeEdgeDetectionPolarity(htim, timer_chanel);
     } else {
         signal->FallingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
         signal->Edge = true;
 
-        uint16_t PPM = signal->FallingValue - signal->RisingValue;
-
+        const uint16_t PPM = signal->FallingValue - signal->RisingValue;
         RawPPMValues[timer_channel_index] = PPM;
 
         ChangeEdgeDetectionPolarity(htim, timer_chanel);
