@@ -57,11 +57,23 @@ TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN PV */
+struct PPMChannel {
+  uint8_t forwardId;
+  uint8_t reverseId;
+  uint32_t lastValidTime;
+  bool isLastCorrect;
+};
+
+static struct PPMChannel LeftChannel  = { CH1_ID, CH2_ID, 0, false };
+static struct PPMChannel RightChannel = { CH3_ID, CH4_ID, 0, false };
+
 static int PWMPulses[4];
 
-static bool IsLastPPMCorrect;
+static bool IsLastLeftPPMCorrect;
+static bool IsLastRightPPMCorrect;
 
-static uint32_t LastValidPPMTime;
+static uint32_t LastValidLeftPPMTime;
+static uint32_t LastValidRightPPMTime;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -77,56 +89,36 @@ static void MX_TIM4_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-static void ResetPWMPulses(void) {
-  Set_PWM(TIM_CHANNEL_1, 0);
-  Set_PWM(TIM_CHANNEL_2, 0);
-  Set_PWM(TIM_CHANNEL_3, 0);
-  Set_PWM(TIM_CHANNEL_4, 0);
-
-  for (int i = 0; i < 4; i++) {
-    PWMPulses[i] = 0;
-  }
+static void SetPulses(const struct PPMChannel *channel, const int forward, const int reverse) {
+  PWMPulses[channel->forwardId] = forward;
+  PWMPulses[channel->reverseId] = reverse;
 }
 
-static bool CalculatePWMPulses(int left_channel, int right_channel) {
-  if (left_channel < PPM_MIN_VALUE || right_channel < PPM_MIN_VALUE) {
-    if (!IsLastPPMCorrect || HAL_GetTick() - LastValidPPMTime < INACTIVITY_THRESHOLD) {
-      ResetPWMPulses();
-      return false;
+static void UpdateChannel(struct PPMChannel *channel, int ppm_value) {
+  if (ppm_value < PPM_MIN_VALUE) {
+    if (!channel->isLastCorrect || HAL_GetTick() - channel->lastValidTime >= INACTIVITY_THRESHOLD) {
+      SetPulses(channel, 0, 0);
     }
 
-    IsLastPPMCorrect = false;
-    return false;
+    channel->isLastCorrect = false;
+    return;
   }
 
-  left_channel = left_channel - PPM_NEUTRAL_VALUE;
-  right_channel = right_channel - PPM_NEUTRAL_VALUE;
+  ppm_value = ppm_value - PPM_NEUTRAL_VALUE;
 
-  if (left_channel > 0) {
-    PWMPulses[CH1_ID] = left_channel * 2;
-    PWMPulses[CH2_ID] = 0;
-  } else if (left_channel < 0) {
-    PWMPulses[CH2_ID] = -left_channel * 2;
-    PWMPulses[CH1_ID] = 0;
+  if (ppm_value > 0) {
+    SetPulses(channel, ppm_value * 2, 0);
   } else {
-    PWMPulses[CH1_ID] = 0;
-    PWMPulses[CH2_ID] = 0;
+    SetPulses(channel, 0, -ppm_value * 2);
   }
 
-  if (right_channel > 0) {
-    PWMPulses[CH3_ID] = right_channel * 2;
-    PWMPulses[CH4_ID] = 0;
-  } else if (right_channel < 0) {
-    PWMPulses[CH4_ID] = -right_channel * 2;
-    PWMPulses[CH3_ID] = 0;
-  } else {
-    PWMPulses[CH3_ID] = 0;
-    PWMPulses[CH4_ID] = 0;
-  }
+  channel->lastValidTime = HAL_GetTick();
+  channel->isLastCorrect = true;
+}
 
-  LastValidPPMTime = HAL_GetTick();
-  IsLastPPMCorrect = true;
-  return true;
+static void CalculatePWMPulses(const int left_channel, const int right_channel) {
+  UpdateChannel(&LeftChannel, left_channel);
+  UpdateChannel(&RightChannel, right_channel);
 }
 
 /* USER CODE END 0 */
@@ -167,7 +159,6 @@ int main(void)
   PWM_Init(&htim2);
   PPM_Init(&htim4);
 
-
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -177,12 +168,12 @@ int main(void)
     const uint16_t left_channel = PPM_Read(TIMER_CHANNEL_1);
     const uint16_t right_channel = PPM_Read(TIMER_CHANNEL_2);
 
-    if (CalculatePWMPulses(left_channel, right_channel)) {
-      Set_PWM(TIM_CHANNEL_1, PWMPulses[0]);
-      Set_PWM(TIM_CHANNEL_2, PWMPulses[1]);
-      Set_PWM(TIM_CHANNEL_3, PWMPulses[2]);
-      Set_PWM(TIM_CHANNEL_4, PWMPulses[3]);
-    }
+    CalculatePWMPulses(left_channel, right_channel);
+
+    Set_PWM(TIM_CHANNEL_1, PWMPulses[0]);
+    Set_PWM(TIM_CHANNEL_2, PWMPulses[1]);
+    Set_PWM(TIM_CHANNEL_3, PWMPulses[2]);
+    Set_PWM(TIM_CHANNEL_4, PWMPulses[3]);
 
     DebugLog_Printf("ch1 %d, ch2 %d, PWM ch1 %d,  PWM ch2 %d, PWM ch3 %d, PWM ch4 %d \n", left_channel, right_channel, PWMPulses[0], PWMPulses[1], PWMPulses[2], PWMPulses[3]);
     /* USER CODE END WHILE */
