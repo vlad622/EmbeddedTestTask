@@ -39,7 +39,14 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
+#define TIMER_CHANNEL_1 0
+#define TIMER_CHANNEL_2 1
+#define PPM_NEUTRAL_VALUE 1500
+#define PPM_MIN_VALUE 1000
+#define CH1_ID 0
+#define CH2_ID 1
+#define CH3_ID 2
+#define CH4_ID 3
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -49,12 +56,11 @@ TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN PV */
-int Timer_Channels[4] = {TIM_CHANNEL_1, TIM_CHANNEL_2, TIM_CHANNEL_3, TIM_CHANNEL_4};
-
+static int PWMPulses[4];
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
-void SystemClock_Config(void);
+static void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_CAN_Init(void);
 static void MX_TIM2_Init(void);
@@ -65,12 +71,45 @@ static void MX_TIM4_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-int NormalizePPMValue(uint16_t ppm) {
-  return (ppm - 1500) / 5;
+
+
+static bool CalculatePWMPulses(int left_channel, int right_channel) {
+  if (left_channel < PPM_MIN_VALUE) {
+    return false;
+  }
+  if (right_channel < PPM_MIN_VALUE) {
+    return false;
+  }
+
+  left_channel = left_channel - PPM_NEUTRAL_VALUE;
+  right_channel = right_channel - PPM_NEUTRAL_VALUE;
+
+  if (left_channel > 0) {
+    PWMPulses[CH1_ID] = left_channel * 2;
+    PWMPulses[CH2_ID] = 0;
+  } else if (left_channel < 0) {
+    PWMPulses[CH2_ID] = -left_channel * 2;
+    PWMPulses[CH1_ID] = 0;
+  } else {
+    PWMPulses[CH1_ID] = 0;
+    PWMPulses[CH2_ID] = 0;
+  }
+
+  if (right_channel > 0) {
+    PWMPulses[CH3_ID] = right_channel * 2;
+    PWMPulses[CH4_ID] = 0;
+  } else if (right_channel < 0) {
+    PWMPulses[CH4_ID] = -right_channel * 2;
+    PWMPulses[CH3_ID] = 0;
+  } else {
+    PWMPulses[CH3_ID] = 0;
+    PWMPulses[CH4_ID] = 0;
+  }
+
+  return true;
 }
 
 /* USER CODE END 0 */
-
 
 /**
   * @brief  The application entry point.
@@ -113,22 +152,26 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  DebugLog_Printf("Init \n");
+  uint16_t counter = 0;
   while (1)
   {
-    uint16_t ch1 = PPM_Read(0);
-    uint16_t ch2 = PPM_Read(1);
-    DebugLog_Printf("ch1 %d \n", ch1);
-    DebugLog_Printf("ch2 %d \n", ch2);
-    uint16_t ch1_Normalized = NormalizePPMValue(ch1);
-    uint16_t ch2_Normalized = NormalizePPMValue(ch2);
-    DebugLog_Printf("ch1_Normalized %d \n", ch1_Normalized);
-    DebugLog_Printf("ch2_Normalized %d \n", ch2_Normalized);
-    Set_PWM(Timer_Channels[0], ch1_Normalized);
-    Set_PWM(Timer_Channels[1], ch2_Normalized);
-    //DebugLog_Printf(" PPM 1: 1: %d, 2: %d, 3: %d, 4: %d, 5: %d, 6: %d, 7: %d \n", PPM_Read(0), PPM_Read(1), PPM_Read(2), PPM_Read(3), PPM_Read(4), PPM_Read(5), PPM_Read(6), PPM_Read(7));
-    //DebugLog_Printf(" PPM 2: 1: %d, 2: %d, 3: %d, 4: %d, 5: %d, 6: %d, 7: %d \n", PPM_Read(0), PPM_Read2(1), PPM_Read2(2), PPM_Read2(3), PPM_Read2(4), PPM_Read2(5), PPM_Read2(6), PPM_Read2(7));
-    //DebugLog_Printf(" result: %d \n", result);
+    counter++;
+    const uint16_t left_channel = PPM_Read(TIMER_CHANNEL_1);
+    const uint16_t right_channel = PPM_Read(TIMER_CHANNEL_2);
+
+    if (CalculatePWMPulses(left_channel, right_channel)) {
+      Set_PWM(TIM_CHANNEL_1, PWMPulses[0]);
+      Set_PWM(TIM_CHANNEL_2, PWMPulses[1]);
+      Set_PWM(TIM_CHANNEL_3, PWMPulses[2]);
+      Set_PWM(TIM_CHANNEL_4, PWMPulses[3]);
+    }
+
+    if (counter == 1000) {
+
+      DebugLog_Printf("ch1 %d, ch2 %d, PWM ch1 %d,  PWM ch2 %d, PWM ch3 %d, PWM ch4 %d \n", left_channel, right_channel, PWMPulses[0], PWMPulses[1], PWMPulses[2], PWMPulses[3]);
+
+      counter = 0;
+    }
 
     /* USER CODE END WHILE */
 
@@ -298,17 +341,22 @@ static void MX_TIM4_Init(void)
 
   TIM_MasterConfigTypeDef sMasterConfig = {0};
   TIM_IC_InitTypeDef sConfigIC = {0};
+  TIM_OC_InitTypeDef sConfigOC = {0};
 
   /* USER CODE BEGIN TIM4_Init 1 */
 
   /* USER CODE END TIM4_Init 1 */
   htim4.Instance = TIM4;
-  htim4.Init.Prescaler = 719;
+  htim4.Init.Prescaler = 71;
   htim4.Init.CounterMode = TIM_COUNTERMODE_UP;
   htim4.Init.Period = 65535;
   htim4.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim4.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+  htim4.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_IC_Init(&htim4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_OC_Init(&htim4) != HAL_OK)
   {
     Error_Handler();
   }
@@ -326,11 +374,15 @@ static void MX_TIM4_Init(void)
   {
     Error_Handler();
   }
-  sConfigIC.ICPolarity = TIM_INPUTCHANNELPOLARITY_RISING;
-  sConfigIC.ICSelection = TIM_ICSELECTION_DIRECTTI;
-  sConfigIC.ICPrescaler = TIM_ICPSC_DIV1;
-  sConfigIC.ICFilter = 0;
   if (HAL_TIM_IC_ConfigChannel(&htim4, &sConfigIC, TIM_CHANNEL_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigOC.OCMode = TIM_OCMODE_TIMING;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_OC_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
   {
     Error_Handler();
   }

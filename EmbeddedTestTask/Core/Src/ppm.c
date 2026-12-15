@@ -10,50 +10,62 @@
 #include "debug_log.h"
 
 #define PPM_MAX_CHANNELS 2
-const uint16_t PPM_Channels[] = {TIM_CHANNEL_1, TIM_CHANNEL_2};
-const uint16_t PPMMin = 900;
-const uint16_t PPMMax = 2100;
-const uint16_t PPMLow = 1000;
-const uint16_t PPMHigh = 2000;
+#define PPM_MIN_VALUE 900
+#define PPM_MAX_VALUE 2100
+#define PPM_LOW_VALUE 1000
+#define PPM_HIGH_VALUE 2000
 
-volatile bool Edges[PPM_MAX_CHANNELS];
-volatile uint16_t RisingValues[PPM_MAX_CHANNELS];
-volatile uint16_t FallingValues[PPM_MAX_CHANNELS];
+struct SignalData {
+    bool Edge;
+    uint16_t RisingValue;
+    uint16_t FallingValue;
+};
 
-volatile uint16_t PPMValues[PPM_MAX_CHANNELS];
+static volatile struct SignalData Signals[PPM_MAX_CHANNELS];
+static volatile uint16_t RawPPMValues[PPM_MAX_CHANNELS] = {0, 0};
 
-void ChangeEdgeDetectionPolarity(TIM_HandleTypeDef *htim, uint16_t channel);
-void GetPPMValue(TIM_HandleTypeDef *htim, uint16_t timer_chanel);
-uint16_t ChannelToIndex(uint32_t channel);
+static void ChangeEdgeDetectionPolarity(TIM_HandleTypeDef *htim, uint16_t channel);
 
+static uint16_t GetFilteredPPMValue(uint16_t timer_channel_index);
+
+static void GetPPMValue(TIM_HandleTypeDef *htim, uint16_t timer_chanel);
+
+static uint16_t ChannelToIndex(uint32_t channel);
+
+/**
+ * Set up listening for PPM signal.
+ * @param htim Timer responsible for reading PPM.
+ */
 void PPM_Init(TIM_HandleTypeDef *htim) {
     for (uint16_t timer_chanel = 0; timer_chanel < PPM_MAX_CHANNELS; timer_chanel++) {
-        Edges[timer_chanel] = true;
-        RisingValues[timer_chanel] = 0;
-        FallingValues[timer_chanel] = 0;
+        Signals[timer_chanel].Edge = true;
+        Signals[timer_chanel].RisingValue = 0;
+        Signals[timer_chanel].FallingValue = 0;
     }
 
-    if (HAL_TIM_IC_Start_IT(htim, TIM_CHANNEL_1)) {
-        DebugLog_Printf("Timer 1 ok");
-    }
-    if (HAL_TIM_IC_Start_IT(htim, TIM_CHANNEL_2)) {
-        DebugLog_Printf("Timer 2 ok");
-    }
+    HAL_TIM_IC_Start_IT(htim, TIM_CHANNEL_1);
+    HAL_TIM_IC_Start_IT(htim, TIM_CHANNEL_2);
 }
 
-uint16_t PPM_Read(uint16_t chanel) {
-    if (chanel < PPM_MAX_CHANNELS) {
-        return PPMValues[chanel];
-    } else {
-        return 0;
+/**
+ * @param channel from which PPM signal should be read from
+ * @return PPM signal value in us
+ */
+uint16_t PPM_Read(const uint16_t channel) {
+    if (channel < PPM_MAX_CHANNELS) {
+        return GetFilteredPPMValue(channel);
     }
+
+    return 0;
 }
 
+/**
+ * Callback from timer read interruption
+ * @param htim timer which caused interruption
+ */
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim) {
-
-    //DebugLog_Printf("Timer instance is TIM4 %d, channel 1: %d, channel 2: %d \n", htim->Instance == TIM4, htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1, htim->Channel == HAL_TIM_ACTIVE_CHANNEL_2);
     if (htim->Instance != TIM4) {
-         return;
+        return;
     }
 
     if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1) {
@@ -64,60 +76,76 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim) {
     }
 }
 
-void GetPPMValue(TIM_HandleTypeDef *htim, uint16_t timer_chanel) {
-    uint16_t timer_channel_index = ChannelToIndex(timer_chanel);
+static uint16_t GetFilteredPPMValue(const uint16_t timer_channel_index) {
+    if (timer_channel_index >= PPM_MAX_CHANNELS) {
+        return 0;
+    }
+
+    uint16_t PPMValue = RawPPMValues[timer_channel_index];
+    if (PPM_MIN_VALUE <= PPMValue && PPMValue <= PPM_MAX_VALUE) {
+        if (PPMValue < PPM_LOW_VALUE) PPMValue = PPM_LOW_VALUE;
+        if (PPMValue > PPM_HIGH_VALUE) PPMValue = PPM_HIGH_VALUE;
+
+        return PPMValue;
+    }
+
+    return 0;
+}
+
+/**
+ *
+ * @param htim
+ * @param timer_chanel
+ */
+void GetPPMValue(TIM_HandleTypeDef *htim, const uint16_t timer_chanel) {
+    const uint16_t timer_channel_index = ChannelToIndex(timer_chanel);
+
     if (timer_channel_index >= PPM_MAX_CHANNELS) {
         return;
     }
 
-    if (Edges[timer_channel_index]) {
-        RisingValues[timer_channel_index] = HAL_TIM_ReadCapturedValue(htim, timer_chanel) * 10;
-        Edges[timer_channel_index] = false;
-        //DebugLog_Printf("Polarity is: %d, channel is: %d, Rising value is: %d\n", Edge, timer_chanel, RisingValue);
+    volatile struct SignalData *signal = &Signals[timer_channel_index];
+    if (signal->Edge) {
+        signal->RisingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
+        signal->Edge = false;
         ChangeEdgeDetectionPolarity(htim, timer_chanel);
     } else {
-        FallingValues[timer_channel_index] = HAL_TIM_ReadCapturedValue(htim, timer_chanel) * 10;
-        Edges[timer_channel_index] = true;
+        signal->FallingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
+        signal->Edge = true;
 
-        uint16_t PPM = FallingValues[timer_channel_index] - RisingValues[timer_channel_index];
+        uint16_t PPM = signal->FallingValue - signal->RisingValue;
 
-        DebugLog_Printf("PPM %d \n", PPM);
-
-        if (PPMMin < PPM && PPM < PPMMax) {
-            if (PPM < PPMLow) PPM = PPMLow;
-            if (PPM > PPMHigh) PPM = PPMHigh;
-
-            DebugLog_Printf( "Channel: %d, PPM: %d: \n",timer_chanel, PPM);
-
-            PPMValues[timer_channel_index] = PPM;
-        }
+        RawPPMValues[timer_channel_index] = PPM;
 
         ChangeEdgeDetectionPolarity(htim, timer_chanel);
     }
 }
 
-void ChangeEdgeDetectionPolarity(TIM_HandleTypeDef *htim, uint16_t channel) {
+/**
+ * Change edge detection from rising to falling or vice versa
+ * @param htim target timer
+ * @param channel where edge detection should be changed
+ */
+void ChangeEdgeDetectionPolarity(TIM_HandleTypeDef *htim, const uint16_t channel) {
     TIM_IC_InitTypeDef sConfigIC = {0};
     sConfigIC.ICSelection = TIM_ICSELECTION_DIRECTTI;
     sConfigIC.ICPrescaler = TIM_ICPSC_DIV1;
     sConfigIC.ICFilter = 0;
-    sConfigIC.ICPolarity = Edges[ChannelToIndex(channel)] ? TIM_ICPOLARITY_RISING : TIM_ICPOLARITY_FALLING;
-    if (HAL_TIM_IC_ConfigChannel(htim, &sConfigIC, channel) != HAL_OK)
-    {
-        DebugLog_Printf("Config isnt set \n");
+    sConfigIC.ICPolarity = Signals[ChannelToIndex(channel)].Edge ? TIM_ICPOLARITY_RISING : TIM_ICPOLARITY_FALLING;
+    if (HAL_TIM_IC_ConfigChannel(htim, &sConfigIC, channel) != HAL_OK) {
+        DebugLog_Printf("Config isn't set \n");
     }
-
-    //DebugLog_Printf("CR1 %d, CCER %d \n", htim->Instance->CR1, htim->Instance->CCER);
 }
 
-uint16_t ChannelToIndex(uint32_t channel)
-{
-    switch (channel)
-    {
+/**
+ * Convert timer channel id to index for array of PPM values
+ */
+uint16_t ChannelToIndex(const uint32_t channel) {
+    switch (channel) {
         case TIM_CHANNEL_1: return 0;
         case TIM_CHANNEL_2: return 1;
         case TIM_CHANNEL_3: return 2;
         case TIM_CHANNEL_4: return 3;
-        default:
+        default: return 0;
     }
 }
