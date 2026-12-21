@@ -39,10 +39,9 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-#define TASK_PART 1
-#define DEBUG_LOG_ENABLED 1
-
-
+//#define TASK_PART_1
+#define TASK_PART_2
+#define DEBUG_LOG_ENABLED
 
 #define TIMER_CHANNEL_1 0
 #define TIMER_CHANNEL_2 1
@@ -62,6 +61,7 @@ TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN PV */
+#ifdef TASK_PART_1
 struct PPMChannel {
   uint8_t forwardId;
   uint8_t reverseId;
@@ -79,21 +79,26 @@ static bool IsLastRightPPMCorrect;
 
 static uint32_t LastValidLeftPPMTime;
 static uint32_t LastValidRightPPMTime;
+
+#elifdef TASK_PART_2
+
+#endif
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
-static void MX_CAN_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM4_Init(void);
+static void MX_CAN_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+#ifdef TASK_PART_1
 static void SetPulses(const struct PPMChannel *channel, const int forward, const int reverse) {
   PWMPulses[channel->forwardId] = forward;
   PWMPulses[channel->reverseId] = reverse;
@@ -125,6 +130,7 @@ static void CalculatePWMPulses(const int left_channel, const int right_channel) 
   UpdateChannel(&LeftChannel, left_channel);
   UpdateChannel(&RightChannel, right_channel);
 }
+#endif
 
 /* USER CODE END 0 */
 
@@ -156,20 +162,26 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_CAN_Init();
   MX_TIM2_Init();
   MX_TIM4_Init();
+  MX_CAN_Init();
   /* USER CODE BEGIN 2 */
+#ifdef DEBUG_LOG_ENABLED
   DebugLog_Init();
+#endif
+#ifdef TASK_PART_1
   PWM_Init(&htim2);
   PPM_Init(&htim4);
+#endif
 
+  DebugLog_Printf("asd \n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+#ifdef TASK_PART_1
     const uint16_t left_channel = PPM_Read(TIMER_CHANNEL_1);
     const uint16_t right_channel = PPM_Read(TIMER_CHANNEL_2);
 
@@ -180,10 +192,25 @@ int main(void)
     Set_PWM(TIM_CHANNEL_3, PWMPulses[2]);
     Set_PWM(TIM_CHANNEL_4, PWMPulses[3]);
 
+#ifdef DEBUG_LOG_ENABLED
     DebugLog_Printf("ch1 %d, ch2 %d, PWM ch1 %d,  PWM ch2 %d, PWM ch3 %d, PWM ch4 %d \n", left_channel, right_channel, PWMPulses[0], PWMPulses[1], PWMPulses[2], PWMPulses[3]);
+#endif
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+#endif
+
+#ifdef TASK_PART_2
+    if (HAL_CAN_GetRxFifoFillLevel(&hcan, CAN_RX_FIFO0) > 0) {
+      DebugLog_Printf("CAN ok \n");
+    }
+    uint32_t error = HAL_CAN_GetError(&hcan);
+
+    if (error != HAL_OK) {
+      DebugLog_Printf("CAN Error %d \n", error);
+    }
+#endif
   }
   /* USER CODE END 3 */
 }
@@ -236,6 +263,7 @@ static void MX_CAN_Init(void)
 {
 
   /* USER CODE BEGIN CAN_Init 0 */
+  CAN_FilterTypeDef  sFilterConfig;
 
   /* USER CODE END CAN_Init 0 */
 
@@ -259,6 +287,45 @@ static void MX_CAN_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN CAN_Init 2 */
+  sFilterConfig.SlaveStartFilterBank = 14;           /* Slave start bank Set only once. */
+
+  /* The CAN filter configuration */
+  sFilterConfig.FilterBank = 0;                      /* Select the filter number 0 */
+  sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;  /* Using ID mask mode .. */
+  sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT; /* .. in 32-bit scale */
+  sFilterConfig.FilterIdHigh = 0x100 << 5;
+  sFilterConfig.FilterIdLow = 0x0000;
+  sFilterConfig.FilterMaskIdHigh = 0x7FF << 5;
+  sFilterConfig.FilterMaskIdLow = 0x0006;           /* The filter is set to check only on the ID format */
+  sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0; /* All the messages accepted by this filter will be received on FIFO1 */
+  sFilterConfig.FilterActivation = ENABLE;           /* Enable the filter number 0 */
+  if (HAL_CAN_ConfigFilter(&hcan, &sFilterConfig) != HAL_OK)
+  {
+      /* Filter configuration Error */
+      Error_Handler();
+  }
+
+  /* Start the CAN peripheral */
+  if (HAL_CAN_Start(&hcan) != HAL_OK)
+  {
+      /* Start Error */
+      Error_Handler();
+  }
+
+  if (HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+  {
+      /* Notification Error */
+      Error_Handler();
+  }
+
+  CAN_TxHeaderTypeDef tx = {0};
+  tx.StdId = 0x100;
+  tx.IDE   = CAN_ID_STD;
+  tx.RTR   = CAN_RTR_DATA;
+  tx.DLC   = 1;
+  uint8_t d = 0x01;
+  uint32_t mailbox;
+  HAL_CAN_AddTxMessage(&hcan, &tx, &d, &mailbox);
 
   /* USER CODE END CAN_Init 2 */
 
@@ -422,12 +489,15 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+#ifdef DEBUG_LOG_ENABLED
 #include <stdio.h>
 
 int __io_putchar(int ch) {
   ITM_SendChar((uint32_t)ch);
   return ch;
 }
+#endif
 
 /* USER CODE END 4 */
 
