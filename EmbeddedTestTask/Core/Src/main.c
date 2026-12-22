@@ -96,9 +96,9 @@ static void UpdateChannel(struct PPMChannel *channel, int ppm_value) {
   ppm_value = ppm_value - PPM_NEUTRAL_VALUE;
 
   if (ppm_value > 0) {
-    SetPulses(channel, ppm_value * 2, 0);
+    SetPulses(channel, 0, ppm_value * 2);
   } else {
-    SetPulses(channel, 0, -ppm_value * 2);
+    SetPulses(channel, -ppm_value * 2, 0);
   }
 }
 
