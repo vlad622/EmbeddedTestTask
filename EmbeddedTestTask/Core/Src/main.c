@@ -47,7 +47,6 @@
 #define CH2_ID 1
 #define CH3_ID 2
 #define CH4_ID 3
-#define INACTIVITY_THRESHOLD 100
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -60,20 +59,14 @@ TIM_HandleTypeDef htim4;
 struct PPMChannel {
   uint8_t forwardId;
   uint8_t reverseId;
-  uint32_t lastValidTime;
-  bool isLastCorrect;
 };
 
-static struct PPMChannel LeftChannel  = { CH1_ID, CH2_ID, 0, false };
-static struct PPMChannel RightChannel = { CH3_ID, CH4_ID, 0, false };
+static struct PPMChannel LeftChannel  = { CH1_ID, CH2_ID };
+static struct PPMChannel RightChannel = { CH3_ID, CH4_ID };
 
 static int PWMPulses[4];
 
-static bool IsLastLeftPPMCorrect;
-static bool IsLastRightPPMCorrect;
 
-static uint32_t LastValidLeftPPMTime;
-static uint32_t LastValidRightPPMTime;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -96,11 +89,7 @@ static void SetPulses(const struct PPMChannel *channel, const int forward, const
 
 static void UpdateChannel(struct PPMChannel *channel, int ppm_value) {
   if (ppm_value < PPM_MIN_VALUE) {
-    if (!channel->isLastCorrect || HAL_GetTick() - channel->lastValidTime >= INACTIVITY_THRESHOLD) {
-      SetPulses(channel, 0, 0);
-    }
-
-    channel->isLastCorrect = false;
+    SetPulses(channel, 0, 0);
     return;
   }
 
@@ -111,9 +100,6 @@ static void UpdateChannel(struct PPMChannel *channel, int ppm_value) {
   } else {
     SetPulses(channel, 0, -ppm_value * 2);
   }
-
-  channel->lastValidTime = HAL_GetTick();
-  channel->isLastCorrect = true;
 }
 
 static void CalculatePWMPulses(const int left_channel, const int right_channel) {

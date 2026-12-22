@@ -14,15 +14,22 @@
 #define PPM_MAX_VALUE 2100
 #define PPM_LOW_VALUE 1000
 #define PPM_HIGH_VALUE 2000
+#define INACTIVITY_THRESHOLD 100
 
-struct SignalData {
+struct CurrentSignalData {
     bool Edge;
     uint16_t RisingValue;
     uint16_t FallingValue;
 };
 
-static volatile struct SignalData Signals[PPM_MAX_CHANNELS];
-static volatile uint16_t RawPPMValues[PPM_MAX_CHANNELS] = {0, 0};
+struct CapturedSignalData {
+    int8_t IsValid; // -1 not defined, 0 invalid, 1 valid
+    uint16_t PPMValue;
+    uint32_t FinishedSignalTick;
+};
+
+static volatile struct CurrentSignalData ProcessingSignals[PPM_MAX_CHANNELS];
+static volatile struct CapturedSignalData CapturedSignals[PPM_MAX_CHANNELS];
 
 static void ChangeEdgeDetectionPolarity(TIM_HandleTypeDef *htim, uint16_t channel);
 
@@ -38,9 +45,9 @@ static uint16_t ChannelToIndex(uint32_t channel);
  */
 void PPM_Init(TIM_HandleTypeDef *htim) {
     for (uint16_t timer_chanel = 0; timer_chanel < PPM_MAX_CHANNELS; timer_chanel++) {
-        Signals[timer_chanel].Edge = true;
-        Signals[timer_chanel].RisingValue = 0;
-        Signals[timer_chanel].FallingValue = 0;
+        ProcessingSignals[timer_chanel].Edge = true;
+        ProcessingSignals[timer_chanel].RisingValue = 0;
+        ProcessingSignals[timer_chanel].FallingValue = 0;
     }
 
     HAL_TIM_IC_Start_IT(htim, TIM_CHANNEL_1);
@@ -76,19 +83,31 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim) {
     }
 }
 
+/**
+ * @param timer_channel_index Target timer
+ * @return Correct PPM value or 0 in case of incorrect PPM signal
+ */
 static uint16_t GetFilteredPPMValue(const uint16_t timer_channel_index) {
     if (timer_channel_index >= PPM_MAX_CHANNELS) {
         return 0;
     }
 
-    uint16_t PPMValue = RawPPMValues[timer_channel_index];
+    volatile struct CapturedSignalData *signal = &CapturedSignals[timer_channel_index];
+    if (signal->IsValid == 0 || HAL_GetTick() - signal->FinishedSignalTick >= INACTIVITY_THRESHOLD) {
+        signal->PPMValue = 0;
+        return 0;
+    }
+
+    uint16_t PPMValue = CapturedSignals[timer_channel_index].PPMValue;
     if (PPM_MIN_VALUE <= PPMValue && PPMValue <= PPM_MAX_VALUE) {
         if (PPMValue < PPM_LOW_VALUE) PPMValue = PPM_LOW_VALUE;
         if (PPMValue > PPM_HIGH_VALUE) PPMValue = PPM_HIGH_VALUE;
 
+        signal->IsValid = 1;
         return PPMValue;
     }
 
+    signal->IsValid = 0;
     return 0;
 }
 
@@ -104,18 +123,21 @@ void GetPPMValue(TIM_HandleTypeDef *htim, const uint16_t timer_chanel) {
         return;
     }
 
-    volatile struct SignalData *signal = &Signals[timer_channel_index];
-    if (signal->Edge) {
-        signal->RisingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
-        signal->Edge = false;
+    volatile struct CurrentSignalData *processing_signal = &ProcessingSignals[timer_channel_index];
+    if (processing_signal->Edge) {
+        processing_signal->RisingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
+        processing_signal->Edge = false;
 
         ChangeEdgeDetectionPolarity(htim, timer_chanel);
     } else {
-        signal->FallingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
-        signal->Edge = true;
+        processing_signal->FallingValue = HAL_TIM_ReadCapturedValue(htim, timer_chanel);
+        processing_signal->Edge = true;
 
-        const uint16_t PPM = signal->FallingValue - signal->RisingValue;
-        RawPPMValues[timer_channel_index] = PPM;
+        const uint16_t PPM = processing_signal->FallingValue - processing_signal->RisingValue;
+        volatile struct CapturedSignalData *captured_signal = &CapturedSignals[timer_channel_index];
+        captured_signal->FinishedSignalTick = HAL_GetTick();
+        captured_signal->PPMValue = PPM;
+        captured_signal->IsValid = -1;
 
         ChangeEdgeDetectionPolarity(htim, timer_chanel);
     }
@@ -131,9 +153,11 @@ void ChangeEdgeDetectionPolarity(TIM_HandleTypeDef *htim, const uint16_t channel
     sConfigIC.ICSelection = TIM_ICSELECTION_DIRECTTI;
     sConfigIC.ICPrescaler = TIM_ICPSC_DIV1;
     sConfigIC.ICFilter = 0;
-    sConfigIC.ICPolarity = Signals[ChannelToIndex(channel)].Edge ? TIM_ICPOLARITY_RISING : TIM_ICPOLARITY_FALLING;
+    sConfigIC.ICPolarity = ProcessingSignals[ChannelToIndex(channel)].Edge ? TIM_ICPOLARITY_RISING : TIM_ICPOLARITY_FALLING;
     if (HAL_TIM_IC_ConfigChannel(htim, &sConfigIC, channel) != HAL_OK) {
+#ifdef DEBUG_LOG_ENABLED
         DebugLog_Printf("Config isn't set \n");
+#endif
     }
 }
 
