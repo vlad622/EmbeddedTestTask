@@ -49,7 +49,6 @@
 #define CH2_ID 1
 #define CH3_ID 2
 #define CH4_ID 3
-#define INACTIVITY_THRESHOLD 100
 #define LED_ON_VALUE 1000
 #define LED_OFF_VALUE 0
 #define LED_1_BITMASK 0x01
@@ -69,20 +68,12 @@ TIM_HandleTypeDef htim4;
 struct PPMChannel {
   uint8_t forwardId;
   uint8_t reverseId;
-  uint32_t lastValidTime;
-  bool isLastCorrect;
 };
 
-static struct PPMChannel LeftChannel  = { CH1_ID, CH2_ID, 0, false };
-static struct PPMChannel RightChannel = { CH3_ID, CH4_ID, 0, false };
+static struct PPMChannel LeftChannel  = { CH1_ID, CH2_ID };
+static struct PPMChannel RightChannel = { CH3_ID, CH4_ID };
 
 static int PWMPulses[4];
-
-static bool IsLastLeftPPMCorrect;
-static bool IsLastRightPPMCorrect;
-
-static uint32_t LastValidLeftPPMTime;
-static uint32_t LastValidRightPPMTime;
 
 #endif
 
@@ -108,24 +99,17 @@ static void SetPulses(const struct PPMChannel *channel, const int forward, const
 
 static void UpdateChannel(struct PPMChannel *channel, int ppm_value) {
   if (ppm_value < PPM_MIN_VALUE) {
-    if (!channel->isLastCorrect || HAL_GetTick() - channel->lastValidTime >= INACTIVITY_THRESHOLD) {
-      SetPulses(channel, 0, 0);
-    }
-
-    channel->isLastCorrect = false;
+    SetPulses(channel, 0, 0);
     return;
   }
 
   ppm_value = ppm_value - PPM_NEUTRAL_VALUE;
 
   if (ppm_value > 0) {
-    SetPulses(channel, ppm_value * 2, 0);
+    SetPulses(channel, 0, ppm_value * 2);
   } else {
-    SetPulses(channel, 0, -ppm_value * 2);
+    SetPulses(channel, -ppm_value * 2, 0);
   }
-
-  channel->lastValidTime = HAL_GetTick();
-  channel->isLastCorrect = true;
 }
 
 static void CalculatePWMPulses(const int left_channel, const int right_channel) {
@@ -355,7 +339,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 71;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 1000;
+  htim2.Init.Period = 999;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
