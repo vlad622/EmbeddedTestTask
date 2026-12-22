@@ -135,34 +135,17 @@ static void CalculatePWMPulses(const int left_channel, const int right_channel) 
 #endif
 #ifdef TASK_PART_2
 
+
+/**
+ * Lights specific LEDs according to received message
+ * @param message one byte message with light turning pattern
+ */
 static void LightLedsPatternByMessage(const uint8_t message) {
-  if (message & LED_1_BITMASK) {
-    Set_PWM(TIM_CHANNEL_1, LED_ON_VALUE);
-  }
-  else {
-    Set_PWM(TIM_CHANNEL_1, LED_OFF_VALUE);
-  }
+  Set_PWM(TIM_CHANNEL_1, (message & LED_1_BITMASK) ? LED_ON_VALUE : LED_OFF_VALUE);
+  Set_PWM(TIM_CHANNEL_2, (message & LED_2_BITMASK) ? LED_ON_VALUE : LED_OFF_VALUE);
+  Set_PWM(TIM_CHANNEL_3, (message & LED_3_BITMASK) ? LED_ON_VALUE : LED_OFF_VALUE);
+  Set_PWM(TIM_CHANNEL_4, (message & LED_4_BITMASK) ? LED_ON_VALUE : LED_OFF_VALUE);
 
-  if (message & LED_2_BITMASK) {
-    Set_PWM(TIM_CHANNEL_2, LED_ON_VALUE);
-  }
-  else {
-    Set_PWM(TIM_CHANNEL_2, LED_OFF_VALUE);
-  }
-
-  if (message & LED_3_BITMASK) {
-    Set_PWM(TIM_CHANNEL_3, LED_ON_VALUE);
-  }
-  else {
-    Set_PWM(TIM_CHANNEL_3, LED_OFF_VALUE);
-  }
-
-  if (message & LED_4_BITMASK) {
-    Set_PWM(TIM_CHANNEL_4, LED_ON_VALUE);
-  }
-  else {
-    Set_PWM(TIM_CHANNEL_4, LED_OFF_VALUE);
-  }
 #ifdef DEBUG_LOG_ENABLED
   const uint32_t delay = HAL_GetTick() - CanRXTick;
   DebugLog_Printf("Can RX delay is: %d\n", delay);
