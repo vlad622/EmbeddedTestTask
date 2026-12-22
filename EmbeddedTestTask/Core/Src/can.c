@@ -1,30 +1,52 @@
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "debug_log.h"
 #include "stm32f1xx_hal.h"
 
-static CAN_RxHeaderTypeDef RxHeaderFIFO0; /* Header containing the information of the received frame */
-static uint8_t RxDataFIFO0[8]; /* Buffer of the received data */
+#define CAN_MESSAGE_ID 0x100
+
+volatile uint32_t CanRXTick = 0;
+
+static volatile bool NewMessageAvailable;
+static volatile uint8_t ReceivedData[8];
+
+static CAN_RxHeaderTypeDef RxHeaderFIFO0;
 
 /* CAN callback of FIF00. It will be called each time FIF00 receives a frame.
-  As a filter has been set to receive only Standard Id frames on FIFO0, This callback
-  will be called only when the Standard ID frame is received */
+  As a filter has been set to receive only Standard Id frames on FIFO0,*/
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *CanHandle)
 {
-    DebugLog_Printf("CAN Rx callback \n");
-    /* Get RX message from FIFO0 and fill the data on the related FIFO0 user declared header
-       (RxHeaderFIFO0) and table (RxDataFIFO0) */
-    if (HAL_CAN_GetRxMessage(CanHandle, CAN_RX_FIFO0, &RxHeaderFIFO0, RxDataFIFO0) != HAL_OK)
+    static uint8_t data[8];
+
+    if (HAL_CAN_GetRxMessage(CanHandle, CAN_RX_FIFO0, &RxHeaderFIFO0, data) != HAL_OK)
     {
+#ifdef DEBUG_LOG_ENABLED
         DebugLog_Printf("CAN Rx error \n");
+#endif
     }
-    else
-    {
-        DebugLog_Printf("Message Received \n");
+
+    if (RxHeaderFIFO0.IDE == CAN_ID_STD &&
+        RxHeaderFIFO0.RTR == CAN_RTR_DATA &&
+        RxHeaderFIFO0.StdId == CAN_MESSAGE_ID &&
+        RxHeaderFIFO0.DLC == 1){
+
+        for (int i = 0; i < 8; i++) {
+            ReceivedData[i] = data[i];
+        }
+
+        CanRXTick = HAL_GetTick();
+        NewMessageAvailable = true;
     }
-    if ((RxHeaderFIFO0.StdId & 0x100) == 0x100) {
-        DebugLog_Printf("ID correct \n");
-        for (int i = 0; i < 8; i++)
-            DebugLog_Printf("%d \n", i);
+}
+
+bool CanGetMessage(uint8_t *message)
+{
+    if (NewMessageAvailable) {
+        *message = ReceivedData[0];
+        NewMessageAvailable = false;
+        return true;
     }
+
+    return false;
 }

@@ -24,6 +24,7 @@
 #include "debug_log.h"
 #include "ppm.h"
 #include "pwm.h"
+#include "can.h"
 #include "stdio.h"
 /* USER CODE END Includes */
 
@@ -39,9 +40,6 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-//#define TASK_PART_1
-#define TASK_PART_2
-#define DEBUG_LOG_ENABLED
 
 #define TIMER_CHANNEL_1 0
 #define TIMER_CHANNEL_2 1
@@ -52,6 +50,8 @@
 #define CH3_ID 2
 #define CH4_ID 3
 #define INACTIVITY_THRESHOLD 100
+#define LED_ON_VALUE 1000
+#define LED_OFF_VALUE 0
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -79,8 +79,6 @@ static bool IsLastRightPPMCorrect;
 
 static uint32_t LastValidLeftPPMTime;
 static uint32_t LastValidRightPPMTime;
-
-#elifdef TASK_PART_2
 
 #endif
 
@@ -131,6 +129,43 @@ static void CalculatePWMPulses(const int left_channel, const int right_channel) 
   UpdateChannel(&RightChannel, right_channel);
 }
 #endif
+#ifdef TASK_PART_2
+
+static void LightLedsPatternByMessage(const uint8_t message) {
+  if (message & 0x01) {
+    Set_PWM(TIM_CHANNEL_1, LED_ON_VALUE);
+  }
+  else {
+    Set_PWM(TIM_CHANNEL_1, LED_OFF_VALUE);
+  }
+
+  if (message & 0x02) {
+    Set_PWM(TIM_CHANNEL_2, LED_ON_VALUE);
+  }
+  else {
+    Set_PWM(TIM_CHANNEL_2, LED_OFF_VALUE);
+  }
+
+  if (message & 0x04) {
+    Set_PWM(TIM_CHANNEL_3, LED_ON_VALUE);
+  }
+  else {
+    Set_PWM(TIM_CHANNEL_3, LED_OFF_VALUE);
+  }
+
+  if (message & 0x08) {
+    Set_PWM(TIM_CHANNEL_4, LED_ON_VALUE);
+  }
+  else {
+    Set_PWM(TIM_CHANNEL_4, LED_OFF_VALUE);
+  }
+#ifdef DEBUG_LOG_ENABLED
+  const uint32_t delay = HAL_GetTick() - CanRXTick;
+  DebugLog_Printf("Can RX delay is: %d\n", delay);
+#endif
+
+}
+#endif
 
 /* USER CODE END 0 */
 
@@ -165,16 +200,14 @@ int main(void)
   MX_TIM2_Init();
   MX_TIM4_Init();
   MX_CAN_Init();
+  PWM_Init(&htim2);
   /* USER CODE BEGIN 2 */
 #ifdef DEBUG_LOG_ENABLED
   DebugLog_Init();
 #endif
 #ifdef TASK_PART_1
-  PWM_Init(&htim2);
   PPM_Init(&htim4);
 #endif
-
-  DebugLog_Printf("asd \n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -202,13 +235,10 @@ int main(void)
 #endif
 
 #ifdef TASK_PART_2
-    if (HAL_CAN_GetRxFifoFillLevel(&hcan, CAN_RX_FIFO0) > 0) {
-      DebugLog_Printf("CAN ok \n");
-    }
-    uint32_t error = HAL_CAN_GetError(&hcan);
 
-    if (error != HAL_OK) {
-      DebugLog_Printf("CAN Error %d \n", error);
+    uint8_t message;
+    if (CanGetMessage(&message)) {
+      LightLedsPatternByMessage(message);
     }
 #endif
   }
@@ -256,7 +286,6 @@ void SystemClock_Config(void)
 
 /**
   * @brief CAN Initialization Function
-  * @param None
   * @retval None
   */
 static void MX_CAN_Init(void)
@@ -287,45 +316,31 @@ static void MX_CAN_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN CAN_Init 2 */
-  sFilterConfig.SlaveStartFilterBank = 14;           /* Slave start bank Set only once. */
+  sFilterConfig.SlaveStartFilterBank = 14;
 
-  /* The CAN filter configuration */
-  sFilterConfig.FilterBank = 0;                      /* Select the filter number 0 */
-  sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;  /* Using ID mask mode .. */
-  sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT; /* .. in 32-bit scale */
+  sFilterConfig.FilterBank = 0;
+  sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
+  sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
   sFilterConfig.FilterIdHigh = 0x100 << 5;
   sFilterConfig.FilterIdLow = 0x0000;
   sFilterConfig.FilterMaskIdHigh = 0x7FF << 5;
-  sFilterConfig.FilterMaskIdLow = 0x0006;           /* The filter is set to check only on the ID format */
-  sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0; /* All the messages accepted by this filter will be received on FIFO1 */
-  sFilterConfig.FilterActivation = ENABLE;           /* Enable the filter number 0 */
+  sFilterConfig.FilterMaskIdLow = 0x0006;
+  sFilterConfig.FilterFIFOAssignment = CAN_RX_FIFO0;
+  sFilterConfig.FilterActivation = ENABLE;
   if (HAL_CAN_ConfigFilter(&hcan, &sFilterConfig) != HAL_OK)
   {
-      /* Filter configuration Error */
       Error_Handler();
   }
 
-  /* Start the CAN peripheral */
   if (HAL_CAN_Start(&hcan) != HAL_OK)
   {
-      /* Start Error */
       Error_Handler();
   }
 
   if (HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
   {
-      /* Notification Error */
       Error_Handler();
   }
-
-  CAN_TxHeaderTypeDef tx = {0};
-  tx.StdId = 0x100;
-  tx.IDE   = CAN_ID_STD;
-  tx.RTR   = CAN_RTR_DATA;
-  tx.DLC   = 1;
-  uint8_t d = 0x01;
-  uint32_t mailbox;
-  HAL_CAN_AddTxMessage(&hcan, &tx, &d, &mailbox);
 
   /* USER CODE END CAN_Init 2 */
 
