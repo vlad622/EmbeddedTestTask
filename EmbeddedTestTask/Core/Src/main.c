@@ -52,6 +52,10 @@
 #define INACTIVITY_THRESHOLD 100
 #define LED_ON_VALUE 1000
 #define LED_OFF_VALUE 0
+#define LED_1_BITMASK 0x01
+#define LED_2_BITMASK 0x02
+#define LED_3_BITMASK 0x04
+#define LED_4_BITMASK 0x08
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -132,28 +136,28 @@ static void CalculatePWMPulses(const int left_channel, const int right_channel) 
 #ifdef TASK_PART_2
 
 static void LightLedsPatternByMessage(const uint8_t message) {
-  if (message & 0x01) {
+  if (message & LED_1_BITMASK) {
     Set_PWM(TIM_CHANNEL_1, LED_ON_VALUE);
   }
   else {
     Set_PWM(TIM_CHANNEL_1, LED_OFF_VALUE);
   }
 
-  if (message & 0x02) {
+  if (message & LED_2_BITMASK) {
     Set_PWM(TIM_CHANNEL_2, LED_ON_VALUE);
   }
   else {
     Set_PWM(TIM_CHANNEL_2, LED_OFF_VALUE);
   }
 
-  if (message & 0x04) {
+  if (message & LED_3_BITMASK) {
     Set_PWM(TIM_CHANNEL_3, LED_ON_VALUE);
   }
   else {
     Set_PWM(TIM_CHANNEL_3, LED_OFF_VALUE);
   }
 
-  if (message & 0x08) {
+  if (message & LED_4_BITMASK) {
     Set_PWM(TIM_CHANNEL_4, LED_ON_VALUE);
   }
   else {
