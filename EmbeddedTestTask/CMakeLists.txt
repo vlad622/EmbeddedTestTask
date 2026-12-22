@@ -52,6 +52,7 @@ endif ()
 include_directories(Core/Inc Drivers/STM32F1xx_HAL_Driver/Inc Drivers/STM32F1xx_HAL_Driver/Inc/Legacy Drivers/CMSIS/Device/ST/STM32F1xx/Include Drivers/CMSIS/Include)
 
 add_definitions(-DDEBUG -DUSE_HAL_DRIVER -DSTM32F103xB)
+add_compile_definitions(TASK_PART_2, DEBUG_LOG_ENABLED)
 
 file(GLOB_RECURSE SOURCES "Core/*.*" "Drivers/*.*")
 
